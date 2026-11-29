@@ -61,11 +61,12 @@ from causal_automata.jax_core import enable_x64, step  # noqa: E402
 N = 10
 # Animate through progressive s=1→s=2→s=3; motif typically converges by tick 5.
 TICKS = 8
-HOLD_FINAL_SEC = 2.5
+ACTIVE_TICK_HOLD_SEC = 1.0
+HOLD_FINAL_SEC = 2.0
 SEED = 42
 K = 3
 N_SAMPLES = 1000
-FPS = 4  # slow enough to read each birth/death phase
+FPS = 5  # 5 fps + repeated frame schedule => readable first-watch pacing
 DPI = 120
 FIGSIZE = (10.5, 7.2)
 LEARNING_RATE = 0.10
@@ -89,6 +90,7 @@ MAX_MP4_BYTES = 10 * 1024 * 1024
 THRESHOLD_DEATH = fisher_z_threshold(N_SAMPLES, k_cond=K, alpha=0.01)
 THRESHOLD_BIRTH = 1.2 * THRESHOLD_DEATH
 HOLD_FINAL = max(int(round(HOLD_FINAL_SEC * FPS)), 1)
+ACTIVE_HOLD = max(int(round(ACTIVE_TICK_HOLD_SEC * FPS)), 1)
 
 
 def build_hero_problem(
@@ -259,6 +261,17 @@ def _load_rgb_frames(src_path: Path, *, hold_final: int) -> list[Image.Image]:
     return frames
 
 
+def _expand_frames_for_playback(
+    frames: list[Image.Image], *, active_hold: int, final_hold: int
+) -> list[Image.Image]:
+    """Expand logical states into repeated display frames for GIF/MP4 export."""
+    expanded: list[Image.Image] = []
+    for idx, frame in enumerate(frames):
+        reps = active_hold + (final_hold if idx == len(frames) - 1 else 0)
+        expanded.extend(frame.copy() for _ in range(reps))
+    return expanded
+
+
 def _save_safari_safe_gif(
     frames: list[Image.Image],
     dest_path: Path,
@@ -387,6 +400,13 @@ def render_animation(
     n_ticks = A_hist.shape[0]
     xy = topological_layered_layout(A_true)
     elev_cmap = mpl.colormaps["coolwarm"]
+    has_false_positive = any(
+        _classify_edge(i, j, A_true) == "false_positive"
+        for A_t in A_hist
+        for i in range(N)
+        for j in range(N)
+        if A_t[i, j] > 0.5
+    )
 
     mpl.rcParams.update(
         {
@@ -417,7 +437,7 @@ def render_animation(
     )
     subtitle = fig.text(
         0.42,
-        0.915,
+        0.922,
         "Phase-2 N=10 motif  ·  A₀ = 0  ·  grey ghost = ground-truth target",
         ha="center",
         va="top",
@@ -425,14 +445,24 @@ def render_animation(
         fontsize=9,
     )
 
-    scoreboard = fig.text(
+    phase_row = fig.text(
         0.42,
-        0.875,
+        0.892,
         "",
         ha="center",
         va="top",
         color=FG,
         fontsize=10,
+        fontweight="bold",
+    )
+    scoreboard = fig.text(
+        0.42,
+        0.862,
+        "",
+        ha="center",
+        va="top",
+        color=FG,
+        fontsize=9.5,
         family="DejaVu Sans Mono",
         fontweight="bold",
     )
@@ -559,8 +589,8 @@ def render_animation(
     # Colorbar for elevation.
     cax = fig.add_axes([0.82, 0.28, 0.02, 0.48])
     cbar = fig.colorbar(scat, cax=cax)
-    cbar.set_label("Node Elevation E(t)", color=FG, fontsize=9)
-    cbar.ax.yaxis.set_tick_params(color=MUTED, labelcolor=MUTED, labelsize=8)
+    cbar.set_label("Node Elevation E(t)", color=FG, fontsize=10, fontweight="bold")
+    cbar.ax.yaxis.set_tick_params(color=FG, labelcolor=FG, labelsize=9)
     cbar.outline.set_edgecolor("#334155")
     cax.text(
         0.5,
@@ -569,8 +599,9 @@ def render_animation(
         transform=cax.transAxes,
         ha="center",
         va="bottom",
-        fontsize=7,
-        color=MUTED,
+        fontsize=8.5,
+        color=FG,
+        fontweight="bold",
     )
     cax.text(
         0.5,
@@ -579,8 +610,9 @@ def render_animation(
         transform=cax.transAxes,
         ha="center",
         va="top",
-        fontsize=7,
-        color=MUTED,
+        fontsize=8.5,
+        color=FG,
+        fontweight="bold",
     )
 
     # Compact legend.
@@ -597,15 +629,18 @@ def render_animation(
         Line2D(
             [0], [0], color=REVERSED, lw=2.0, label="Amber = Reversed (Flipping)"
         ),
-        Line2D(
-            [0],
-            [0],
-            color=FALSE_POS,
-            lw=1.6,
-            ls="--",
-            label="Dashed Red = Transitive FP (Pruning)",
-        ),
     ]
+    if has_false_positive:
+        legend_handles.append(
+            Line2D(
+                [0],
+                [0],
+                color=FALSE_POS,
+                lw=1.6,
+                ls="--",
+                label="Dashed Red = Transitive FP (Pruning)",
+            )
+        )
     leg = ax.legend(
         handles=legend_handles,
         loc="lower left",
@@ -620,19 +655,6 @@ def render_animation(
     )
     leg.get_frame().set_alpha(0.92)
 
-    phase_text = ax.text(
-        0.02,
-        0.98,
-        "",
-        transform=ax.transAxes,
-        ha="left",
-        va="top",
-        fontsize=9,
-        color=FG,
-        fontweight="bold",
-        zorder=8,
-    )
-
     def _phase_label(frame_t: int) -> str:
         if frame_t == 0:
             return "Tick 0 · Edgeless start (A₀ = 0)"
@@ -644,22 +666,22 @@ def render_animation(
 
     def init():
         _draw_estimated(A_hist[0])
-        return (scat, scoreboard, phase_text, subtitle, *labels_txt)
+        return (scat, scoreboard, phase_row, subtitle, *labels_txt)
 
     def update(frame_t: int):
         E_t = E_hist[frame_t]
         A_t = A_hist[frame_t]
         scat.set_array(E_t)
         _draw_estimated(A_t)
+        phase_row.set_text(_phase_label(frame_t))
         scoreboard.set_text(
-            f"Tick {frame_t}  |  s_max={int(s_max[frame_t])}  |  "
+            f"s_max={int(s_max[frame_t])}  |  "
             f"Edges={int(n_edges[frame_t])}  |  "
             f"Skeleton F1={sk_f1[frame_t]:.3f}  |  "
             f"Pattern F1={pat_f1[frame_t]:.3f}  |  "
             f"SHD={int(shd[frame_t])}"
         )
-        phase_text.set_text(_phase_label(frame_t))
-        return (scat, scoreboard, phase_text, *labels_txt)
+        return (scat, scoreboard, phase_row, *labels_txt)
 
     anim = animation.FuncAnimation(
         fig,
@@ -676,13 +698,16 @@ def render_animation(
     anim.save(str(tmp_path), writer=writer, dpi=DPI)
     plt.close(fig)
 
-    frames = _load_rgb_frames(tmp_path, hold_final=hold_final)
+    frames = _load_rgb_frames(tmp_path, hold_final=0)
     tmp_path.unlink(missing_ok=True)
+    playback_frames = _expand_frames_for_playback(
+        frames, active_hold=ACTIVE_HOLD, final_hold=HOLD_FINAL
+    )
 
     print(f"  writing GIF  → {out_gif}")
-    _save_safari_safe_gif(frames, out_gif, fps=fps)
+    _save_safari_safe_gif(playback_frames, out_gif, fps=fps)
     print(f"  writing MP4  → {out_mp4}")
-    _save_mp4(frames, out_mp4, fps=fps)
+    _save_mp4(playback_frames, out_mp4, fps=fps)
     return out_gif, out_mp4
 
 
