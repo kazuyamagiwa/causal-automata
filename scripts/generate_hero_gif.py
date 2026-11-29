@@ -62,7 +62,9 @@ N = 10
 # Animate through progressive s=1→s=2→s=3; motif typically converges by tick 5.
 TICKS = 8
 ACTIVE_TICK_HOLD_SEC = 1.0
-HOLD_FINAL_SEC = 2.0
+# Short settle on the locked DAG before loop; avoid stacking holds on
+# redundant post-convergence ticks (those are trimmed below).
+HOLD_FINAL_SEC = 1.2
 SEED = 42
 K = 3
 N_SAMPLES = 1000
@@ -264,10 +266,16 @@ def _load_rgb_frames(src_path: Path, *, hold_final: int) -> list[Image.Image]:
 def _expand_frames_for_playback(
     frames: list[Image.Image], *, active_hold: int, final_hold: int
 ) -> list[Image.Image]:
-    """Expand logical states into repeated display frames for GIF/MP4 export."""
+    """Expand logical states into repeated display frames for GIF/MP4 export.
+
+    Active ticks get ``active_hold`` frames each. The final (converged) frame
+    gets ``final_hold`` only — not active+final — so the loop does not feel
+    stuck on a long still before restarting.
+    """
     expanded: list[Image.Image] = []
+    last = len(frames) - 1
     for idx, frame in enumerate(frames):
-        reps = active_hold + (final_hold if idx == len(frames) - 1 else 0)
+        reps = final_hold if idx == last else active_hold
         expanded.extend(frame.copy() for _ in range(reps))
     return expanded
 
@@ -397,6 +405,27 @@ def render_animation(
 ) -> tuple[Path, Path]:
     """Single-panel layered DAG with ghost true edges → GIF + MP4."""
     shd, sk_f1, dir_f1, pat_f1, n_edges, s_max = compute_metrics(A_hist, A_true)
+    # Drop redundant post-convergence ticks (same locked DAG) so the GIF
+    # does not pause for several seconds before looping.
+    first_conv = next(
+        (
+            t
+            for t in range(A_hist.shape[0])
+            if sk_f1[t] >= 0.999 and pat_f1[t] >= 0.999
+        ),
+        None,
+    )
+    if first_conv is not None:
+        end = first_conv + 1
+        A_hist = A_hist[:end]
+        E_hist = E_hist[:end]
+        shd = shd[:end]
+        sk_f1 = sk_f1[:end]
+        dir_f1 = dir_f1[:end]
+        pat_f1 = pat_f1[:end]
+        n_edges = n_edges[:end]
+        s_max = s_max[:end]
+        print(f"  trim animation after first converge at tick {first_conv}")
     n_ticks = A_hist.shape[0]
     xy = topological_layered_layout(A_true)
     elev_cmap = mpl.colormaps["coolwarm"]
