@@ -8,11 +8,27 @@
 
 ## What It Does
 
-`causal-automata` learns causal DAGs — and their Markov equivalence classes (CPDAGs) — from observational tabular data shaped `(n_samples, n_features)`. It evolves candidate edges with parallel `birth` and progressive `s=1..k` conditional-independence `death`, while a continuous node-elevation field (`V-well` + `gravity`) orients the graph downhill. Every update runs synchronously on a JAX / NumPy grid, compiling into a single XLA `jax.lax.scan` loop on GPU/TPU.
+**causal-automata** finds cause-and-effect structure in your data. Give it a table of observations shaped `(n_samples, n_features)` and it returns a **causal DAG**: a map of which variables directly influence which, with each arrow pointing from cause to effect. It can also return the **CPDAG**, which marks the arrows the data pins down and leaves the ambiguous ones open.
+
+It works like a small simulation. Every variable starts unconnected, and then each step does three things at once:
+
+- **Births**: adds links that the data strongly supports.
+- **Deaths**: removes links that become unnecessary once other variables are taken into account.
+- **Gravity**: moves each variable up or down on an "elevation" map, so the arrows settle in the right direction.
+
+All updates happen at the same time, so the whole run compiles into one loop that executes on a GPU or TPU through JAX.
 
 ## From Empty Grid to True Causal DAG
 
-Tick 0 starts edgeless (`A₀ = 0`) against a faint grey ground-truth ghost. Parallel birth sparks cyan (correct), amber (reversed), and dashed-red (false-positive) edges; progressive `s=1→s=2→s=3` death + V-well gravity then prune and flip until every grey ghost is covered.
+The animation starts with no connections at all (`A₀ = 0`). The faint grey arrows show the true causal structure, which the algorithm does not know in advance. Watch the coloured arrows as it learns:
+
+- **Cyan**: a correct arrow it has found.
+- **Amber**: a real link it first points the wrong way, then flips.
+- **Dashed red**: a false link that appears and is later removed.
+
+At each step it removes links it no longer needs and adjusts the node heights so the arrows settle. By the end, every grey arrow is covered by a matching cyan one.
+
+**Elevation** is each variable's height, a number between 0 (low) and 1 (high), like a spot on a hillside. Every arrow is drawn downhill, from the higher node to the lower one, so a cause should sit above its effect. The animation starts with all nodes at the same height, so the arrows have no direction yet. As the steps run, the heights spread out: root causes rise to the top (red), and variables that are effects sink toward the bottom (blue). The colour bar on the right shows this mapping.
 
 <p align="center">
   <img src="assets/elevation_convergence.gif" alt="causal-automata v0.3.6: empty grid to true DAG with ground-truth ghost reference" width="900"/>
@@ -102,12 +118,12 @@ python -m causal_automata.bayesian_synth --n 100
 
 ## How It Works: Cellular Automaton Physics
 
-State is a binary DAG adjacency \(A\), node elevations \(E \in [0,1]\), and a fixed empirical covariance \(\mathrm{Cov}\) from continuous observations. Each tick is a local cellular update (**gravity → V-well → death → birth**):
+State is a binary DAG adjacency $A$, node elevations $E \in [0,1]$, and a fixed empirical covariance $\mathrm{Cov}$ from continuous observations. Each tick is a local cellular update (**gravity → V-well → death → birth**):
 
-1. **Gravity** — raw downhill projection, then local-margin elevation drift (roots sit just above children, leaves just below parents; isolates hold \(E\)). Optional **`--multihop`** also pulls toward 2-hop means from \(A @ A\). Final projection uses the surviving undirected skeleton \(U=\max(A,A^\top)\) so mid-tick elevation flips reverse edges instead of wiping them.
-2. **V-Well** — statistical explaining-away colliders sink in \(E\) (with parent lift + non-collider anti-sink); 2-node Sepset screening rejects backdoor forks misclassified as colliders.
+1. **Gravity** — raw downhill projection, then local-margin elevation drift (roots sit just above children, leaves just below parents; isolates hold $E$). Optional **`--multihop`** also pulls toward 2-hop means from $A \cdot A$. Final projection uses the surviving undirected skeleton $U = \max(A, A^\top)$ so mid-tick elevation flips reverse edges instead of wiping them.
+2. **V-Well** — statistical explaining-away colliders sink in $E$ (with parent lift + non-collider anti-sink); 2-node Sepset screening rejects backdoor forks misclassified as colliders.
 3. **Death** — prune weak edges with (i) exact closed-form `s=1` screens over **all** skeleton neighbors, then (ii) PC-consistent endpoint-local top-`k` pools with all size-`s` combos (`s_max=\min(t+1,k)`). Berkson-inflating colliders are excluded from separator pools.
-4. **Birth** — add strong edges under the same Sepset gates plus a marginal `|R|≥τ_death` guard; orientation uses a deterministic elevation tie-break. Optional **`--fuzzy`** keeps continuous weights in \([0, 1]\) and binarizes only after the final tick.
+4. **Birth** — add strong edges under the same Sepset gates plus a marginal `|R|≥τ_death` guard; orientation uses a deterministic elevation tie-break. Optional **`--fuzzy`** keeps continuous weights in $[0, 1]$ and binarizes only after the final tick.
 
 NumPy (`bayesian.step`) and JAX (`jax_core.step` / `run`) share this physics. The JAX port is `@jax.jit`-compiled; `run(..., ticks=..., k=...)` marks `ticks` and `k` as **static** so `jax.lax.scan` length and `(2+k)×(2+k)` partial-corr blocks stay compile-time constants. See [JAX static arguments](https://causal-automata.readthedocs.io/en/latest/jax_static.html) for `functools.partial` patterns that avoid `ConcretizationTypeError`.
 
