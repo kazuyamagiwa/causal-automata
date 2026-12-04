@@ -21,11 +21,13 @@ Writes:
 
 Usage::
 
-    python scripts/generate_hero_gif.py
+    python scripts/generate_hero_gif.py                    # README GIF + MP4
+    python scripts/generate_hero_gif.py --target linkedin  # LinkedIn MP4 only
 """
 
 from __future__ import annotations
 
+import argparse
 import shutil
 import subprocess
 import sys
@@ -75,6 +77,8 @@ LEARNING_RATE = 0.10
 MULTIHOP = False
 OUT_GIF = _ROOT / "assets" / "elevation_convergence.gif"
 OUT_MP4 = _ROOT / "assets" / "elevation_convergence.mp4"
+OUT_LINKEDIN = _ROOT / "assets" / "elevation_convergence_linkedin.mp4"
+LINKEDIN_FPS = 30
 
 BG = "#0b1220"
 PANEL = "#111827"
@@ -85,6 +89,7 @@ CORRECT = "#22d3ee"  # cyan — covers grey ghost when correct
 REVERSED = "#fbbf24"  # amber — right skeleton, wrong direction
 FALSE_POS = "#f87171"  # coral — transitive / confounded chord
 GHOST_ALPHA = 0.22
+HEADER_X = 0.42  # horizontal center of the plot panel in figure coords
 
 MAX_GIF_BYTES = 5 * 1024 * 1024
 MAX_MP4_BYTES = 10 * 1024 * 1024
@@ -341,6 +346,46 @@ def _save_mp4(frames: list[Image.Image], dest_path: Path, *, fps: int = FPS) -> 
         shutil.rmtree(frame_dir, ignore_errors=True)
 
 
+def _save_linkedin_mp4(frames: list[Image.Image], dest_path: Path, *, fps: int = FPS) -> None:
+    """Encode a LinkedIn-safe MP4: 30 fps CFR, H.264 High, yuv420p, faststart.
+
+    Source frames play at ``fps`` (5); ffmpeg duplicates them to 30 fps so
+    visual timing is unchanged. A target bitrate keeps flat Matplotlib frames
+    above LinkedIn's minimum bitrate.
+    """
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        raise RuntimeError("ffmpeg not found on PATH (required for LinkedIn MP4)")
+    w, h = frames[0].size
+    if w % 2 or h % 2:
+        raise RuntimeError(f"LinkedIn MP4 needs even dimensions, got {w}x{h}")
+
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    frame_dir = dest_path.parent / ".elevation_linkedin_tmp"
+    if frame_dir.exists():
+        shutil.rmtree(frame_dir)
+    frame_dir.mkdir(parents=True)
+
+    try:
+        for i, fr in enumerate(frames):
+            fr.save(frame_dir / f"frame_{i:04d}.png")
+        cmd = [
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-framerate", str(fps),
+            "-i", str(frame_dir / "frame_%04d.png"),
+            "-r", str(LINKEDIN_FPS), "-fps_mode", "cfr",
+            "-c:v", "libx264", "-profile:v", "high", "-pix_fmt", "yuv420p",
+            "-g", "15",
+            "-b:v", "1500k", "-minrate", "500k", "-maxrate", "3000k",
+            "-bufsize", "3000k",
+            "-movflags", "+faststart", "-an",
+            str(dest_path),
+        ]
+        subprocess.run(cmd, check=True)
+    finally:
+        shutil.rmtree(frame_dir, ignore_errors=True)
+
+
 def _classify_edge(
     i: int, j: int, A_true: np.ndarray
 ) -> str:
@@ -400,10 +445,12 @@ def render_animation(
     *,
     out_gif: Path = OUT_GIF,
     out_mp4: Path = OUT_MP4,
+    out_linkedin: Path = OUT_LINKEDIN,
+    target: str = "readme",
     hold_final: int = HOLD_FINAL,
     fps: int = FPS,
-) -> tuple[Path, Path]:
-    """Single-panel layered DAG with ghost true edges → GIF + MP4."""
+) -> list[Path]:
+    """Single-panel layered DAG with ghost true edges → GIF / MP4 / LinkedIn MP4."""
     shd, sk_f1, dir_f1, pat_f1, n_edges, s_max = compute_metrics(A_hist, A_true)
     # Drop redundant post-convergence ticks (same locked DAG) so the GIF
     # does not pause for several seconds before looping.
@@ -447,52 +494,53 @@ def render_animation(
     )
 
     fig = plt.figure(figsize=FIGSIZE, dpi=DPI, facecolor=BG)
-    ax = fig.add_axes([0.06, 0.14, 0.72, 0.76])
+    ax = fig.add_axes([0.06, 0.06, 0.72, 0.74])
     ax.set_facecolor(PANEL)
     for spine in ax.spines.values():
         spine.set_color("#1f2937")
     ax.set_xlim(0.0, 1.0)
-    ax.set_ylim(0.02, 1.02)
+    ax.set_ylim(-0.06, 1.04)
     ax.set_xticks([])
     ax.set_yticks([])
     ax.set_aspect("equal")
 
+    # Header rows live in figure space above the axes (top of axes = 0.80).
     fig.suptitle(
         "From Empty Grid to True Causal DAG   ·   causal-automata v0.3.6",
         color=FG,
         fontsize=13,
         fontweight="bold",
-        y=0.965,
+        x=HEADER_X,
+        y=0.975,
     )
     subtitle = fig.text(
-        0.42,
-        0.922,
+        HEADER_X,
+        0.931,
         "Phase-2 N=10 motif  ·  A₀ = 0  ·  grey ghost = ground-truth target",
         ha="center",
         va="top",
         color=MUTED,
         fontsize=9,
     )
-
-    phase_row = fig.text(
-        0.42,
-        0.892,
-        "",
-        ha="center",
-        va="top",
-        color=FG,
-        fontsize=10,
-        fontweight="bold",
-    )
     scoreboard = fig.text(
-        0.42,
-        0.862,
+        HEADER_X,
+        0.890,
         "",
         ha="center",
         va="top",
         color=FG,
         fontsize=9.5,
         family="DejaVu Sans Mono",
+        fontweight="bold",
+    )
+    phase_row = fig.text(
+        HEADER_X,
+        0.851,
+        "",
+        ha="center",
+        va="top",
+        color=FG,
+        fontsize=10,
         fontweight="bold",
     )
 
@@ -616,7 +664,7 @@ def render_animation(
     ]
 
     # Colorbar for elevation.
-    cax = fig.add_axes([0.82, 0.28, 0.02, 0.48])
+    cax = fig.add_axes([0.82, 0.26, 0.02, 0.46])
     cbar = fig.colorbar(scat, cax=cax)
     cbar.set_label("Node Elevation E(t)", color=FG, fontsize=10, fontweight="bold")
     cbar.ax.yaxis.set_tick_params(color=FG, labelcolor=FG, labelsize=9)
@@ -686,12 +734,12 @@ def render_animation(
 
     def _phase_label(frame_t: int) -> str:
         if frame_t == 0:
-            return "Tick 0 · Edgeless start (A₀ = 0)"
+            return "Edgeless start (A₀ = 0)"
         if frame_t == 1:
-            return "Tick 1 · Parallel birth (candidates spark)"
+            return "Parallel birth (candidates spark)"
         if sk_f1[frame_t] >= 0.999 and pat_f1[frame_t] >= 0.999:
             return "Converged · Grey ghost fully covered"
-        return f"Tick {frame_t} · Progressive death / V-well (s_max={int(s_max[frame_t])})"
+        return f"Progressive death / V-well (s_max={int(s_max[frame_t])})"
 
     def init():
         _draw_estimated(A_hist[0])
@@ -704,7 +752,7 @@ def render_animation(
         _draw_estimated(A_t)
         phase_row.set_text(_phase_label(frame_t))
         scoreboard.set_text(
-            f"s_max={int(s_max[frame_t])}  |  "
+            f"Tick {frame_t}  |  "
             f"Edges={int(n_edges[frame_t])}  |  "
             f"Skeleton F1={sk_f1[frame_t]:.3f}  |  "
             f"Pattern F1={pat_f1[frame_t]:.3f}  |  "
@@ -733,14 +781,29 @@ def render_animation(
         frames, active_hold=ACTIVE_HOLD, final_hold=HOLD_FINAL
     )
 
-    print(f"  writing GIF  → {out_gif}")
-    _save_safari_safe_gif(playback_frames, out_gif, fps=fps)
-    print(f"  writing MP4  → {out_mp4}")
-    _save_mp4(playback_frames, out_mp4, fps=fps)
-    return out_gif, out_mp4
+    written: list[Path] = []
+    if target in ("readme", "all"):
+        print(f"  writing GIF  → {out_gif}")
+        _save_safari_safe_gif(playback_frames, out_gif, fps=fps)
+        print(f"  writing MP4  → {out_mp4}")
+        _save_mp4(playback_frames, out_mp4, fps=fps)
+        written += [out_gif, out_mp4]
+    if target in ("linkedin", "all"):
+        print(f"  writing LinkedIn MP4 → {out_linkedin}")
+        _save_linkedin_mp4(playback_frames, out_linkedin, fps=fps)
+        written.append(out_linkedin)
+    return written
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--target",
+        choices=("readme", "linkedin", "all"),
+        default="readme",
+        help="readme: GIF + MP4 (default); linkedin: 30 fps LinkedIn MP4 only; all: both",
+    )
+    args = parser.parse_args()
     enable_x64()
     print(
         f"Building Phase-2 N={N} motif (seed={SEED}, A0=0, "
@@ -784,17 +847,15 @@ def main() -> int:
             file=sys.stderr,
         )
 
-    print("Rendering animation assets (GIF + MP4)…")
-    gif_path, mp4_path = render_animation(A_hist, E_hist, A_true)
-    for label, path, limit in (
-        ("GIF", gif_path, MAX_GIF_BYTES),
-        ("MP4", mp4_path, MAX_MP4_BYTES),
-    ):
+    print(f"Rendering animation assets (target={args.target})…")
+    written = render_animation(A_hist, E_hist, A_true, target=args.target)
+    for path in written:
+        limit = MAX_GIF_BYTES if path.suffix == ".gif" else MAX_MP4_BYTES
         size = path.stat().st_size
-        print(f"  {label}: {path} ({size / 1024:.1f} KiB)")
+        print(f"  {path.name}: {path} ({size / 1024:.1f} KiB)")
         if size > limit:
             print(
-                f"WARNING: {label} is {size / limit:.2f}× the size budget "
+                f"WARNING: {path.name} is {size / limit:.2f}× the size budget "
                 f"({limit / 1024 / 1024:.0f} MB)",
                 file=sys.stderr,
             )
