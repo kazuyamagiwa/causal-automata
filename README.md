@@ -26,7 +26,9 @@ The animation starts with no connections at all (`A₀ = 0`). The faint grey arr
 - **Amber**: a real link it first points the wrong way, then flips.
 - **Dashed red**: a false link that appears and is later removed.
 
-At each step it removes links it no longer needs and moves the nodes so the arrows settle. Node colour shows elevation (red is high, blue is low). By the end, every grey arrow is covered by a matching cyan one.
+At each step it removes links it no longer needs and adjusts the node heights so the arrows settle. By the end, every grey arrow is covered by a matching cyan one.
+
+**Elevation** is each variable's height, a number between 0 (low) and 1 (high), like a spot on a hillside. Every arrow is drawn downhill, from the higher node to the lower one, so a cause should sit above its effect. The animation starts with all nodes at the same height, so the arrows have no direction yet. As the steps run, the heights spread out: root causes rise to the top (red), and variables that are effects sink toward the bottom (blue). The colour bar on the right shows this mapping.
 
 <p align="center">
   <img src="assets/elevation_convergence.gif" alt="causal-automata v0.3.6: empty grid to true DAG with ground-truth ghost reference" width="900"/>
