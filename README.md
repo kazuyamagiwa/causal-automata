@@ -118,12 +118,21 @@ python -m causal_automata.bayesian_synth --n 100
 
 ## How It Works: Cellular Automaton Physics
 
-State is a binary DAG adjacency $A$, node elevations $E \in [0,1]$, and a fixed empirical covariance $\mathrm{Cov}$ from continuous observations. Each tick is a local cellular update (**gravity → V-well → death → birth**):
+The algorithm keeps two pieces of state and updates them over a sequence of discrete **ticks**:
 
-1. **Gravity** — raw downhill projection, then local-margin elevation drift (roots sit just above children, leaves just below parents; isolates hold $E$). Optional **`--multihop`** also pulls toward 2-hop means from $A \cdot A$. Final projection uses the surviving undirected skeleton $U = \max(A, A^\top)$ so mid-tick elevation flips reverse edges instead of wiping them.
-2. **V-Well** — statistical explaining-away colliders sink in $E$ (with parent lift + non-collider anti-sink); 2-node Sepset screening rejects backdoor forks misclassified as colliders.
-3. **Death** — prune weak edges with (i) exact closed-form `s=1` screens over **all** skeleton neighbors, then (ii) PC-consistent endpoint-local top-`k` pools with all size-`s` combos (`s_max=\min(t+1,k)`). Berkson-inflating colliders are excluded from separator pools.
-4. **Birth** — add strong edges under the same Sepset gates plus a marginal `|R|≥τ_death` guard; orientation uses a deterministic elevation tie-break. Optional **`--fuzzy`** keeps continuous weights in $[0, 1]$ and binarizes only after the final tick.
+- **$A$**, a binary adjacency matrix. $A_{ij} = 1$ means there is an arrow $i \to j$.
+- **$E \in [0,1]^N$**, an elevation for each variable (see the animation section above).
+
+The data enters only through the empirical covariance $\mathrm{Cov}$, which is computed once and never changes.
+
+Each tick runs four stages in this order: **gravity, V-well, death, birth**.
+
+1. **Gravity.** First, every arrow is drawn downhill, from the higher node to the lower one, which keeps the graph free of cycles. Then each elevation drifts toward a target set by the node's neighbours: a root settles just above its children, a leaf settles just below its parents, and an isolated node keeps its height. The optional `--multihop` setting also pulls each node toward the average of its two-step neighbours, computed from $A \cdot A$. After the elevations move, arrows are redrawn downhill from the links that survived. An edge that flips mid-tick is reversed rather than deleted.
+2. **V-well.** This stage changes elevations, not arrows. If two unrelated variables $i$ and $j$ both point into a shared child $k$, conditioning on $k$ makes them look related. This is called *explaining away*, and it marks $k$ as a **collider**. A collider sinks below its neighbours. Backdoor checks stop false colliders from sinking, and non-colliders are raised slightly so they cannot become false sinks.
+3. **Death.** Links that are no longer needed get removed. An edge $i \text{--} j$ dies if $i$ and $j$ become unrelated once some other set of variables is taken into account. The size of that conditioning set grows over time: at tick $t$, the largest set size is $s_{\max} = \min(t+1, k)$. Early ticks only test single conditioning variables, which is a cheap exact check. Later ticks test larger sets drawn from each endpoint's neighbours.
+4. **Birth.** New links appear between strongly correlated pairs that have no link yet and are not explained away by other variables. Each new arrow points downhill according to elevation.
+
+The thresholds $\tau_{\text{death}}$ and $\tau_{\text{birth}}$ set how strong a relationship must be to keep or add a link. When you fit from samples, they are calibrated from the sample size.
 
 NumPy (`bayesian.step`) and JAX (`jax_core.step` / `run`) share this physics. The JAX port is `@jax.jit`-compiled; `run(..., ticks=..., k=...)` marks `ticks` and `k` as **static** so `jax.lax.scan` length and `(2+k)×(2+k)` partial-corr blocks stay compile-time constants. See [JAX static arguments](https://causal-automata.readthedocs.io/en/latest/jax_static.html) for `functools.partial` patterns that avoid `ConcretizationTypeError`.
 
