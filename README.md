@@ -20,7 +20,13 @@ All updates happen at the same time, so the whole run compiles into one loop tha
 
 ## From Empty Grid to True Causal DAG
 
-Tick 0 starts edgeless (`A₀ = 0`) against a faint grey ground-truth ghost. Parallel birth sparks cyan (correct), amber (reversed), and dashed-red (false-positive) edges; progressive `s=1→s=2→s=3` death + V-well gravity then prune and flip until every grey ghost is covered.
+The animation starts with no connections at all (`A₀ = 0`). The faint grey arrows show the true causal structure, which the algorithm does not know in advance. Watch the coloured arrows as it learns:
+
+- **Cyan**: a correct arrow it has found.
+- **Amber**: a real link it first points the wrong way, then flips.
+- **Dashed red**: a false link that appears and is later removed.
+
+At each step it removes links it no longer needs and moves the nodes so the arrows settle. Node colour shows elevation (red is high, blue is low). By the end, every grey arrow is covered by a matching cyan one.
 
 <p align="center">
   <img src="assets/elevation_convergence.gif" alt="causal-automata v0.3.6: empty grid to true DAG with ground-truth ghost reference" width="900"/>
