@@ -55,18 +55,41 @@ A = CausalAutomaton(ticks=100, k=3).fit_predict(X)  # X: (n_samples, n_features)
 
 ## Specs at a Glance
 
-Benchmarks run with [Benchpress](https://github.com/felixleopoldo/benchpress) on **NVIDIA A10** (Lambda Cloud) — pcalg ER + scale-free DAGs, `p ∈ {20,50,80,100}`, `d=4`, `n=1000`, seeds `1..10` (**80 cells**), `causal-automata==0.3.6`:
+Benchmarks use [Benchpress](https://github.com/felixleopoldo/benchpress) on **NVIDIA A10** (Apptainer `--nv` where GPU is used): pcalg ER + scale-free DAGs, `p ∈ {20,50,80,100}`, `d=4`, `n=1000`, seeds `1..10` (**80 cells**), package pin `causal-automata==0.3.6`. CA grid settings: `ticks=50`, `k=3`, `alpha=0.01`. CA wall times exclude shape-matched JAX warmup (one-time XLA compile per shape).
 
-| Algorithm | time (s) | usable cells | F1 skeleton | F1 pattern | SHD pattern |
-| :--- | :---: | ---: | :---: | :---: | :---: |
-| **Causal Automata** | **0.76 ± 0.32** | 80/80 | 0.822 ± 0.088 | 0.754 ± 0.121 | 50.1 ± 40.3 |
-| NOTEARS | 31.4 ± 29.5 | 80/80 | 0.896 ± 0.056 | 0.768 ± 0.092 | 39.0 ± 18.9 |
-| PC | 80.4 ± 342 | 71/80 | 0.888 ± 0.061 | 0.720 ± 0.085 | 50.4 ± 27.5 |
-| GOLEM | 18.5 ± 11.2 | 80/80 | 0.679 ± 0.086 | 0.469 ± 0.084 | 95.2 ± 55.5 |
+**Scope:** CA is designed primarily for **linear continuous observational SEM**. Nonlinear SEM is out of scope and is not claimed here.
 
-CA stays ~0.5–1.2s through `p=100`, is neck-and-neck with NOTEARS on pattern F1, and has higher pattern F1 than PC in most paired cells.
+### Same-device GPU (A10)
 
-See [Read the Docs — Benchmarks](https://causal-automata.readthedocs.io/en/latest/benchmarks.html) for full details: methods, hardware, paired wins, MCMC ceiling (partial SF coverage), by-family × `p` tables, and the in-repo N=100 gCastle harness.
+Mean wall time and pattern F1 across the 80-cell grid (`causal_automata_vs_gcastle_gpu.json`; peers via `bpimages/gcastle:1.0.3`, `device_type: gpu`):
+
+| Algorithm | Mean time | Mean pattern F1 | vs CA time | Role on this linear grid |
+| :--- | ---: | ---: | ---: | :--- |
+| **Causal Automata** | **≈0.85 s** | **≈0.75** | — | linear Gaussian SEM |
+| GOLEM (GPU) | ≈354 s | ≈0.46 | ~417× | linear Gaussian SEM |
+| NOTEARS-MLP (GPU) | ≈525 s | ≈0.57 | ~619× | nonlinear method (speed context) |
+| MCSL (GPU) | ≈360 s | ≈0.05 | ~424× | nonlinear method (speed context) |
+| GraNDAG (GPU) | ≈57 s | ≈0.09 | ~67× | nonlinear method (speed context) |
+
+- On this **linear** grid, treat NOTEARS-MLP / GraNDAG / MCSL mainly as **GPU speed context**; low pattern F1 is expected for nonlinear methods and is not a general accuracy claim outside linear SEM.
+- **GAE** was not run: the `gcastle_gae` GPU path in `bpimages/gcastle:1.0.3` hits a CUDA/CPU tensor device mismatch.
+
+### vs linear NOTEARS (device caveat)
+
+Against linear NOTEARS (`gcastle_notears` / SciPy L-BFGS-B; no GPU backend in that module), config `causal_automata_vs_notears.json`:
+
+| | Device | Mean pattern F1 |
+| :--- | :--- | ---: |
+| Causal Automata | **GPU** | ≈0.75 |
+| linear NOTEARS | **CPU** | ≈0.77 |
+
+Mean wall time across the 80-cell grid is about **41×** lower for CA. **This is GPU CA vs CPU linear NOTEARS, not a same-device claim.** Do not read it as “41× faster than NOTEARS on GPU.”
+
+### Broader peer set (PC / BiDAG / skeleton)
+
+On the same graph grid, a multi-algorithm Benchpress run also reports skeleton / pattern / SHD against PC and BiDAG order-MCMC (CA pattern F1 `0.754 ± 0.121`, skeleton `0.822 ± 0.088`). See [Read the Docs — Benchmarks](https://causal-automata.readthedocs.io/en/latest/benchmarks.html) for paired wins, MCMC coverage caveats, by-family × `p` tables, and the in-repo N=100 gCastle harness.
+
+**Reproduce:** the CA Benchpress [module](https://github.com/felixleopoldo/benchpress/tree/master/workflow/rules/structure_learning_algorithms/causal_automata) is merged upstream. Comparison configs and figures for the GPU suite and linear-NOTEARS run are in open [Benchpress PR #172](https://github.com/felixleopoldo/benchpress/pull/172) until that PR merges.
 
 ---
 

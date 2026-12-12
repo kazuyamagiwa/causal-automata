@@ -10,14 +10,14 @@ Alongside constraint-based search (PC) and continuous score-based
 methods (GOLEM / NOTEARS-class), the engine treats edges as particles on
 a grid. Death, birth, V-wells (explaining-away collider sinks), and
 gravity update every candidate edge in parallel under ``@jax.jit``.
-Benchmarks run with Benchpress on NVIDIA A10 (pcalg ER + scale-free,
-``p∈{20,50,80,100}``, ``d=4``, ``n=1000``, 80 cells) put ``v0.3.6`` at
-Skeleton F1 ``0.822 ± 0.088``, Pattern F1 ``0.754 ± 0.121``, and
-``0.76 ± 0.32s`` mean wall time — neck-and-neck with NOTEARS on pattern,
-ahead of PC more often than not, and well ahead of GOLEM, while staying
-~0.5–1.2s through ``p=100`` (see :doc:`benchmarks`). Optional
-``--multihop`` (Maximum Accuracy Mode) uses :math:`A@A` for 2-hop vision
-— **0.696** Directed F1 on the N=100 harness.
+On the Benchpress linear-Gaussian grid (NVIDIA A10; ER + scale-free;
+``p∈{20,50,80,100}``, ``d=4``, ``n=1000``, 80 cells), ``v0.3.6`` reaches
+Pattern F1 ≈0.75 with mean wall time ≈0.85 s on same-device GPU peers,
+and is near parity with linear NOTEARS on pattern when that comparison
+is run as GPU CA vs CPU NOTEARS (see :doc:`benchmarks` for device
+caveats). Optional ``--multihop`` (Maximum Accuracy Mode) uses
+:math:`A@A` for 2-hop vision — **0.696** Directed F1 on the N=100
+harness.
 
 See :doc:`installation` and :doc:`quickstart` to get started. If you wrap
 ``step`` / ``run`` yourself, read :doc:`jax_static` before tracing
