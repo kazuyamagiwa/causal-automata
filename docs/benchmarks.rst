@@ -1,32 +1,142 @@
 Benchmarks
 ==========
 
-**causal-automata** v0.3.6 is evaluated on two tracks: a full
-`Benchpress <https://github.com/felixleopoldo/benchpress>`_ suite on
-**NVIDIA A10** (Lambda Cloud; Apptainer ``--nv``) over pcalg Erdős–Rényi
-and scale-free DAGs, and the in-repo N=100 linear-Gaussian harness vs
-gCastle PC / GOLEM.
+**causal-automata** v0.3.6 is evaluated with
+`Benchpress <https://github.com/felixleopoldo/benchpress>`_ on
+**NVIDIA A10** (Apptainer ``--nv`` where GPU is used) over pcalg
+Erdős–Rényi and scale-free DAGs, plus the in-repo N=100 linear-Gaussian
+harness vs gCastle PC / GOLEM.
 
-Benchpress — NVIDIA A10 full run
---------------------------------
+**Scope.** CA is designed primarily for **linear continuous observational
+SEM**. Nonlinear SEM is out of scope and is not claimed below.
 
-Benchmarks run with Benchpress on NVIDIA A10. Package under test:
-``causal-automata==0.3.6`` (GPU/JAX).
-
-Design
-~~~~~~
+Common Benchpress grid
+----------------------
 
 * **Graphs:** pcalg random DAGs — Erdős–Rényi (ER) and scale-free /
-  power (SF).
+  power-law (SF).
 * **Sizes:** ``p ∈ {20, 50, 80, 100}``, average degree ``d=4``,
-  ``n=1000`` samples, seeds ``1..10`` → **80 cells**.
+  ``n=1000`` samples, seeds ``1..10`` → **80 cells** per algorithm.
 * **Data:** continuous SEM (``sem_params`` min=0.25 max=1), standardized
   IID observations.
+* **Package pin:** ``causal-automata==0.3.6``.
+* **CA settings in comparison grids:** ``ticks=50``, ``k=3``,
+  ``alpha=0.01`` (and related defaults as in the JSON configs).
+* **Hardware:** NVIDIA A10; Apptainer ``--nv`` for GPU runs.
+* **CA timing:** reported wall times **exclude** shape-matched JAX
+  warmup (one-time XLA compile per shape). No fixed warmup duration is
+  claimed here.
+
+The Benchpress
+`causal_automata module <https://github.com/felixleopoldo/benchpress/tree/master/workflow/rules/structure_learning_algorithms/causal_automata>`_
+is merged upstream. Comparison configs / figures for the subsections
+below are proposed in open
+`Benchpress PR #172 <https://github.com/felixleopoldo/benchpress/pull/172>`_
+until that PR merges onto ``master``.
+
+Same-device GPU (A10)
+--------------------
+
+Config:
+``workflow/rules/structure_learning_algorithms/causal_automata/causal_automata_vs_gcastle_gpu.json``.
+Peers run with ``device_type: gpu`` in ``bpimages/gcastle:1.0.3``.
+
+Approximate overall means across the 80-cell grid:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 14 16 14 28
+
+   * - Algorithm
+     - Mean time
+     - Mean pattern F1
+     - vs CA time
+     - Role on this linear grid
+   * - **Causal Automata**
+     - **≈0.85 s**
+     - **≈0.75**
+     - —
+     - linear Gaussian SEM
+   * - GOLEM (GPU)
+     - ≈354 s
+     - ≈0.46
+     - ~417×
+     - linear Gaussian SEM
+   * - NOTEARS-MLP (GPU)
+     - ≈525 s
+     - ≈0.57
+     - ~619×
+     - nonlinear (speed context)
+   * - MCSL (GPU)
+     - ≈360 s
+     - ≈0.05
+     - ~424×
+     - nonlinear (speed context)
+   * - GraNDAG (GPU)
+     - ≈57 s
+     - ≈0.09
+     - ~67×
+     - nonlinear (speed context)
+
+Caveats:
+
+* **Model class.** CA / linear NOTEARS / GOLEM target linear Gaussian
+  SEM. NOTEARS-MLP, GraNDAG, and MCSL are nonlinear methods — low
+  pattern F1 on this linear data is expected. Treat them mainly as
+  **GPU speed context**, not accuracy peers.
+* **GAE omitted.** The ``gcastle_gae`` GPU path in
+  ``bpimages/gcastle:1.0.3`` hits a CUDA/CPU tensor device mismatch;
+  no GAE numbers are reported.
+* **Warmup.** CA wall times exclude JAX warmup (see common grid above).
+
+vs linear NOTEARS (GPU CA vs CPU NOTEARS)
+----------------------------------------
+
+Config:
+``workflow/rules/structure_learning_algorithms/causal_automata/causal_automata_vs_notears.json``.
+Linear NOTEARS is ``gcastle_notears`` (SciPy L-BFGS-B; no GPU backend in
+that module).
+
+.. list-table::
+   :header-rows: 1
+   :widths: 28 18 20
+
+   * - Algorithm
+     - Device
+     - Mean pattern F1
+   * - Causal Automata
+     - **GPU**
+     - ≈0.75
+   * - linear NOTEARS
+     - **CPU**
+     - ≈0.77
+
+Mean wall time across the 80-cell grid is about **41×** lower for CA at
+near-parity pattern F1. **This is GPU CA vs CPU linear NOTEARS — not a
+same-device claim.** Do not describe it as “41× faster than NOTEARS on
+GPU.”
+
+A CPU-vs-CPU CA vs linear NOTEARS suite
+(``causal_automata_vs_notears_cpu.json``) is not featured here pending
+finalized numbers.
+
+Broader peer set — PC / BiDAG / skeleton (A10)
+----------------------------------------------
+
+The following multi-algorithm Benchpress run shares the common grid
+above. **Timing columns for NOTEARS / PC / GOLEM are not same-device GPU
+comparisons** with CA; prefer the GPU suite and linear-NOTEARS sections
+for wall-time claims. Accuracy columns remain useful for pattern /
+skeleton context.
+
+Design extras
+~~~~~~~~~~~~~
+
 * **Algorithms:**
 
   * **Causal Automata (CA)** — this package, GPU/JAX in Apptainer
     ``--nv``
-  * **NOTEARS** — ``gcastle_notears`` (linear)
+  * **NOTEARS** — ``gcastle_notears`` (linear; CPU in this run)
   * **PC** — ``pcalg_pc`` (Gaussian)
   * **GOLEM** — ``gcastle_golem`` (EV)
   * **BiDAG order-MCMC** — hardlimit=16; accuracy ceiling where
@@ -39,7 +149,7 @@ Hardware fingerprint
 
 * GPU: NVIDIA A10, 23028 MiB, driver 580.105.08
 * CPU: 30× Xeon Platinum 8358 @ 2.60GHz; ~222 GiB RAM
-* Host: Ubuntu 22.04 / Lambda Stack; Apptainer 1.5.5
+* Host: Ubuntu 22.04; Apptainer 1.5.5
 
 Overall results (mean ± std over usable cells)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -96,10 +206,14 @@ Notes:
 Takeaways
 ~~~~~~~~~
 
-* **Speed:** CA ~0.5–1.2s through ``p=100``; NOTEARS tens of seconds; PC
-  can explode on SF; GOLEM ~5–35s.
-* **Accuracy:** CA ≫ GOLEM; beats PC on pattern more often than not;
-  neck-and-neck with NOTEARS on pattern (NOTEARS stronger on skeleton).
+* **Speed (fair GPU):** on the same-device A10 suite, mean CA wall time is
+  ≈0.85 s across 80 cells; GPU GOLEM / NOTEARS-MLP are hundreds of
+  seconds on the same grid (see above).
+* **Speed (mixed-device table):** the NOTEARS / PC / GOLEM times in this
+  broader table are **not** same-device GPU figures.
+* **Accuracy:** CA ≫ GOLEM on this linear grid; beats PC on pattern more
+  often than not; neck-and-neck with linear NOTEARS on pattern (NOTEARS
+  stronger on skeleton).
 * **Ceiling:** Where BiDAG order-MCMC finishes, it sets a higher bar
   (~9× median / ~14× mean slower) — expensive oracle, not a default.
 * **Graphs:** On pcalg ER/SF, CA is not simply “ER good / SF bad”; SF
@@ -350,7 +464,10 @@ PC uses gCastle ``variant="stable"`` with Fisher-Z tests. GOLEM uses
 fixed Adam budget). The CA row warms up JIT outside the timed window.
 
 Benchpress A10 rows above are from the external Singularity/Apptainer
-pipeline on Lambda Cloud (not the gCastle harness).
+pipeline (not the in-repo gCastle harness). Comparison configs for the
+GPU suite and linear-NOTEARS run are tracked in
+`Benchpress PR #172 <https://github.com/felixleopoldo/benchpress/pull/172>`_
+until merge.
 
 Interpreting metrics
 --------------------
