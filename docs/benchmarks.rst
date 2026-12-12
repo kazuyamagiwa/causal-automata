@@ -35,7 +35,7 @@ below are proposed in open
 until that PR merges onto ``master``.
 
 Same-device GPU (A10)
---------------------
+---------------------
 
 Config:
 ``workflow/rules/structure_learning_algorithms/causal_automata/causal_automata_vs_gcastle_gpu.json``.
@@ -90,7 +90,7 @@ Caveats:
 * **Warmup.** CA wall times exclude JAX warmup (see common grid above).
 
 vs linear NOTEARS (GPU CA vs CPU NOTEARS)
-----------------------------------------
+-----------------------------------------
 
 Config:
 ``workflow/rules/structure_learning_algorithms/causal_automata/causal_automata_vs_notears.json``.
